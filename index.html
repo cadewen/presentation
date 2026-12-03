@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imagen 論文導讀</title>
+<style>
+/* VOICE: quiet projector room, the slides do the talking
+   IDEA: a slide projector screen with a slim remote bar
+   PICTURE: the current slide, as large as the window allows
+   COLOUR and TYPE: near-black stage #0e1116, slide navy accents, system sans
+   LAYOUT: slide centred, control bar below; bar fades out in fullscreen when idle */
+:root{color-scheme:dark;--stage:#0e1116;--bar:#171b22;--ink:#e8ebf0;--muted:#9aa3af;--accent:#e8a07f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--stage);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+.deck{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;outline:none}
+.deck::-webkit-scrollbar{display:none}
+.slide{flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;padding:clamp(8px,2vw,24px)}
+.slide img{max-width:100%;max-height:100%;aspect-ratio:16/9;width:auto;height:auto;object-fit:contain;box-shadow:0 10px 40px rgba(0,0,0,.45);border-radius:4px;background:#1b2a41;user-select:none;-webkit-user-drag:none}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bar);border-top:1px solid #252b35;transition:opacity .3s}
+.bar .grow{flex:1}
+button{appearance:none;border:1px solid #2c3440;background:#202631;color:var(--ink);font:inherit;min-width:44px;height:44px;padding:0 14px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:hover{background:#2a3240}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+.count{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;padding:0 6px}
+.count b{color:var(--ink);font-weight:600}
+.prog{height:3px;background:#202631}
+.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.hint{color:var(--muted);font-size:13px;white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#2a3240;color:var(--ink);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .3s;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+body.fs .slide{padding:0}
+body.fs .slide img{border-radius:0;box-shadow:none}
+body.fs.idle .bar,body.fs.idle .prog{opacity:0}
+body.fs.idle{cursor:none}
+@media(max-width:600px){.hint{display:none}button{padding:0 10px}.lbl{display:none}}
+@media(prefers-reduced-motion:reduce){.deck{scroll-behavior:auto}.prog i,.bar,.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="deck" id="deck" tabindex="0" aria-label="投影片"></div>
+<div class="prog" aria-hidden="true"><i id="prog"></i></div>
+<div class="bar" id="bar">
+  <button id="prev" aria-label="上一頁">‹ <span class="lbl">上一頁</span></button>
+  <button id="next" aria-label="下一頁"><span class="lbl">下一頁</span> ›</button>
+  <span class="count" id="count" aria-live="polite"></span>
+  <span class="grow"></span>
+  <span class="hint">← → 換頁 · F 全螢幕</span>
+  <button id="fs" aria-label="全螢幕">⛶ <span class="lbl" id="fsl">全螢幕</span></button>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const titles=["封面：Photorealistic Text-to-Image Diffusion Models with Deep Language Understanding","一句話總結","Imagen 生成的圖像：論文精選範例","研究背景","研究問題與主要貢獻","先備知識：擴散模型","先備知識：無分類器引導","整體架構","設計選擇一：文字編碼器","設計選擇二：動態閾值","設計選擇三：串接式擴散與加噪增強","與同期模型比較","評測設計","DrawBench 題目與 Imagen 的未挑選樣本","證據一：COCO 自動指標","證據二：COCO 人工評估","證據三：DrawBench 人工比較","證據四：消融實驗","論文的結論、限制與社會影響","報告人評論","報告結束"];
+const N=titles.length;
+const deck=document.getElementById('deck'),prog=document.getElementById('prog'),count=document.getElementById('count');
+const prev=document.getElementById('prev'),next=document.getElementById('next'),fsb=document.getElementById('fs'),fsl=document.getElementById('fsl'),toast=document.getElementById('toast');
+deck.innerHTML=titles.map((t,i)=>{const n=String(i+1).padStart(2,'0');return `<section class="slide" id="p${i+1}"><img src="p/${n}.jpg" alt="第 ${i+1} 頁：${t.replace(/"/g,'&quot;')}" width="1920" height="1080" ${i<3?'':'loading="lazy"'} decoding="async"></section>`}).join('');
+const slides=[...deck.children];
+let cur=0;
+function show(i,smooth){
+  i=Math.max(0,Math.min(N-1,i));
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  deck.scrollTo({left:i*deck.clientWidth,behavior:(smooth&&!reduce)?'smooth':'auto'});
+  setCur(i);
+}
+function setCur(i){
+  if(i===cur&&count.textContent)return;
+  cur=i;
+  count.innerHTML=`<b>${i+1}</b> / ${N}`;
+  prog.style.width=((i+1)/N*100)+'%';
+  prev.disabled=i===0;next.disabled=i===N-1;
+  const h='#p'+(i+1);
+  if(location.hash!==h){try{history.replaceState(null,'',h)}catch(e){}}
+  const nx=slides[i+1]&&slides[i+1].querySelector('img');if(nx)nx.loading='eager';
+}
+let t;
+deck.addEventListener('scroll',()=>{clearTimeout(t);t=setTimeout(()=>{const i=Math.round(deck.scrollLeft/deck.clientWidth);if(i!==cur)setCur(i)},80)});
+prev.addEventListener('click',()=>show(cur-1,true));
+next.addEventListener('click',()=>show(cur+1,true));
+document.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  const k=e.key;
+  if(['ArrowRight','PageDown',' ','Enter','ArrowDown'].includes(k)){e.preventDefault();show(cur+1,true)}
+  else if(['ArrowLeft','PageUp','Backspace','ArrowUp'].includes(k)){e.preventDefault();show(cur-1,true)}
+  else if(k==='Home'){e.preventDefault();show(0)}
+  else if(k==='End'){e.preventDefault();show(N-1)}
+  else if(k==='f'||k==='F'){toggleFs()}
+});
+function say(m){toast.textContent=m;toast.classList.add('on');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('on'),3200)}
+function isFs(){return !!(document.fullscreenElement||document.webkitFullscreenElement)}
+function toggleFs(){
+  try{
+    if(isFs()){(document.exitFullscreen||document.webkitExitFullscreen).call(document);return}
+    const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+    if(!req){say('這個瀏覽器不支援全螢幕，請改用電腦版 Chrome 或 Edge');return}
+    const p=req.call(el);
+    if(p&&p.catch)p.catch(()=>say('全螢幕被擋下了：請用頁面右上角在新分頁開啟後再試'));
+  }catch(e){say('全螢幕被擋下了：請用頁面右上角在新分頁開啟後再試')}
+}
+fsb.addEventListener('click',toggleFs);
+function onFs(){const f=isFs();document.body.classList.toggle('fs',f);fsl.textContent=f?'離開全螢幕':'全螢幕';requestAnimationFrame(()=>show(cur));wake()}
+document.addEventListener('fullscreenchange',onFs);document.addEventListener('webkitfullscreenchange',onFs);
+let idle;
+function wake(){document.body.classList.remove('idle');clearTimeout(idle);if(isFs())idle=setTimeout(()=>document.body.classList.add('idle'),2500)}
+document.addEventListener('mousemove',wake);document.addEventListener('touchstart',wake,{passive:true});
+const ro=new ResizeObserver(()=>show(cur));ro.observe(deck);
+function fromHash(){const m=/^#p(\d+)$/.exec(location.hash);return m?Number(m[1])-1:0}
+window.addEventListener('hashchange',()=>{const i=fromHash();if(i!==cur)show(i)});
+count.textContent='';setCur(fromHash());requestAnimationFrame(()=>show(fromHash()));
+deck.focus({preventScroll:true});
+}
+</script>
+</body>
+</html>
